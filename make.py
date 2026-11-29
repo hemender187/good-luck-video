@@ -3,8 +3,11 @@
 
 Usage: python3 make.py 'line one\nline two' out.mp4 [theme]
 Themes: gold, emerald, sunrise, royal, pink (picked from the message if omitted).
+Every video shows today's date (IST), the day's Shubh Samay (Abhijit Muhurat,
+computed for New Delhi) and a "DM your wish separately" call to action.
+Set VIDEO_DATE=YYYY-MM-DD to override the date.
 """
-import sys, math, random, subprocess, os, tempfile, wave, zlib
+import sys, math, random, subprocess, os, tempfile, wave, zlib, datetime
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -141,6 +144,7 @@ for li, line in enumerate(msg.split("\n")):
         d.text((30, 30), w, font=f_msg, fill=(255, 255, 255, 255), stroke_width=5, stroke_fill=(30, 10, 40, 255))
         msg_words.append((im, x - 30 + im.width / 2, ytop + li * int(msz * 1.4) + 70))
         x += wd
+DM_Y = (ytop + 130 + (len(msg.split("\n")) - 1) * int(msz * 1.4) + 1468) / 2
 cta_f = font(POP, 50)
 cta_txt = "Type  YES  to claim your luck"
 cw = int(dtmp.textlength(cta_txt, font=cta_f)) + 110
@@ -158,6 +162,37 @@ def pill(text, bg, fg, w=520):
 SUB = pill("SUBSCRIBE", (230, 20, 30, 255), (255, 255, 255, 255))
 SUBBED = pill("SUBSCRIBED", (90, 90, 90, 255), (235, 235, 235, 255))
 SUB_GLOW = SUB.filter(ImageFilter.GaussianBlur(20))
+
+# ---------- date + Shubh Samay (Abhijit Muhurat, New Delhi) ----------
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+DAY = datetime.date.fromisoformat(os.environ["VIDEO_DATE"]) if os.environ.get("VIDEO_DATE") else datetime.datetime.now(IST).date()
+def abhijit(day, lat=28.6139, lon=77.2090):
+    n = day.timetuple().tm_yday
+    g = 2 * math.pi / 365 * (n - 1)
+    eot = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g) - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))
+    decl = 0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g) - 0.006758 * math.cos(2 * g) + 0.000907 * math.sin(2 * g) - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g)
+    la = math.radians(lat)
+    ha = math.degrees(math.acos(math.cos(math.radians(90.833)) / (math.cos(la) * math.cos(decl)) - math.tan(la) * math.tan(decl)))
+    noon = 720 - 4 * (lon - 82.5) - eot          # minutes after midnight, IST
+    half = (8 * ha) / 30                          # day length / 15 muhurtas / 2
+    fmt = lambda m: (datetime.datetime(2000, 1, 1) + datetime.timedelta(minutes=round(m))).strftime("%I:%M %p").lstrip("0")
+    return fmt(noon - half), fmt(noon + half)
+SS_A, SS_B = abhijit(DAY)
+date_txt = f"{DAY.strftime('%A')}, {DAY.day} {DAY.strftime('%B %Y')}"
+ss_txt = f"Shubh Samay (Lucky Time): {SS_A} - {SS_B}"
+def badge(text, fnt, bg, fg, border):
+    tw = int(dtmp.textlength(text, font=fnt)) + 80
+    im = Image.new("RGBA", (tw + 20, fnt.size + 70), (0, 0, 0, 0)); dd = ImageDraw.Draw(im)
+    dd.rounded_rectangle([10, 10, tw + 10, fnt.size + 60], (fnt.size + 50) // 2, fill=bg, outline=border, width=3)
+    dd.text(((tw + 20) / 2, (fnt.size + 70) / 2), text, font=fnt, fill=fg, anchor="mm")
+    return im
+DATE_B = badge(date_txt, font(POP, 48), (255, 255, 255, 235), (120, 20, 70, 255), (255, 215, 120, 255))
+ssz = 40
+while ssz > 28 and dtmp.textlength(ss_txt, font=font(POP, ssz)) > 940:
+    ssz -= 2
+SS_B_IM = badge(ss_txt, font(POP, ssz), (30, 0, 40, 200), (255, 225, 140, 255), (255, 215, 120, 255))
+DM_IM = badge("DM your wish separately", font(POP, 34), (255, 60, 120, 235), (255, 255, 255, 255), (255, 255, 255, 255))
+DM_W = DM_IM.width
 
 # particles
 sparks = [(rnd.random() * W, rnd.random() * H, rnd.uniform(4, 11), rnd.random() * 6.28, rnd.uniform(1.5, 4)) for _ in range(70)]
@@ -210,6 +245,9 @@ def frame(i):
     # title
     ts = ease_back((tm - 0.35) / 0.5) * (1 + 0.025 * math.sin(tm * 5))
     paste_scaled(im, title, W / 2, 960, ts)
+    # date + Shubh Samay at top
+    paste_scaled(im, DATE_B, W / 2, 95, ease_back((tm - 0.5) / 0.4))
+    paste_scaled(im, SS_B_IM, W / 2, 190, ease_back((tm - 0.8) / 0.4))
     # glass panel behind message
     pa = clamp((tm - 1.0) / 0.4)
     if pa > 0:
@@ -229,6 +267,11 @@ def frame(i):
         paste_scaled(im, cta_glow, W / 2, 1520, s * 1.05)
         paste_scaled(im, cta, W / 2, 1520, s)
         paste_scaled(im, emoji("👆", 110), W / 2 + cw / 2 - 30, 1630 + 18 * math.sin(tm * 8), clamp((tm - cstart - 0.3) / 0.2))
+    # DM line between message panel and CTA
+    dstart = cstart + 0.8
+    if tm > dstart:
+        paste_scaled(im, DM_IM, W / 2 + 25, DM_Y, ease_back((tm - dstart) / 0.4) * (1 + 0.03 * math.sin(tm * 6)))
+        paste_scaled(im, emoji("💌", 56), W / 2 + 25 - DM_W / 2 - 10, DM_Y, ease_back((tm - dstart - 0.2) / 0.4))
     im = Image.alpha_composite(im, VIGN)
     # subscribe button with tap animation
     sstart = cstart + 1.6
