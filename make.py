@@ -163,9 +163,35 @@ SUB = pill("SUBSCRIBE", (230, 20, 30, 255), (255, 255, 255, 255))
 SUBBED = pill("SUBSCRIBED", (90, 90, 90, 255), (235, 235, 235, 255))
 SUB_GLOW = SUB.filter(ImageFilter.GaussianBlur(20))
 
-# ---------- date + Shubh Samay (Abhijit Muhurat, New Delhi) ----------
+# ---------- date + Shubh Samay (day Choghadiya, New Delhi) ----------
+# The day (sunrise->sunset) is split into 8 Choghadiyas; their order depends on the weekday.
+# Shubh Samay = the Amrit Choghadiya (most auspicious), falling back to Shubh, then Labh,
+# skipping any slot that overlaps Rahu Kaal. Changes every day with weekday + sunrise/sunset.
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 DAY = datetime.date.fromisoformat(os.environ["VIDEO_DATE"]) if os.environ.get("VIDEO_DATE") else datetime.datetime.now(IST).date()
+CHOG = ["Udveg", "Chal", "Labh", "Amrit", "Kaal", "Shubh", "Rog"]
+CHOG_START = {6: 0, 0: 3, 1: 6, 2: 2, 3: 5, 4: 1, 5: 4}   # python weekday (Mon=0) -> first day Choghadiya
+RAHU_SLOT = {0: 1, 1: 6, 2: 4, 3: 5, 4: 3, 5: 2, 6: 7}    # python weekday -> Rahu Kaal eighth (0-based)
+def sun_times(day, lat=28.6139, lon=77.2090):
+    n = day.timetuple().tm_yday
+    g = 2 * math.pi / 365 * (n - 1)
+    eot = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g) - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))
+    decl = 0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g) - 0.006758 * math.cos(2 * g) + 0.000907 * math.sin(2 * g) - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g)
+    la = math.radians(lat)
+    ha = math.degrees(math.acos(math.cos(math.radians(90.833)) / (math.cos(la) * math.cos(decl)) - math.tan(la) * math.tan(decl)))
+    noon = 720 - 4 * (lon - 82.5) - eot          # minutes after midnight, IST
+    return noon - 4 * ha, noon + 4 * ha          # sunrise, sunset
+def shubh_samay(day):
+    rise, sset = sun_times(day)
+    seg = (sset - rise) / 8
+    wd = day.weekday()
+    names = [CHOG[(CHOG_START[wd] + k) % 7] for k in range(8)]
+    fmt = lambda m: (datetime.datetime(2000, 1, 1) + datetime.timedelta(minutes=round(m))).strftime("%I:%M %p").lstrip("0")
+    for want in ("Amrit", "Shubh", "Labh"):
+        slots = [k for k, nm in enumerate(names) if nm == want and k != RAHU_SLOT[wd]]
+        if slots:
+            k = next((s for s in slots if rise + s * seg >= 8 * 60), slots[0])   # prefer a slot after 8 AM
+            return fmt(rise + k * seg), fmt(rise + (k + 1) * seg), want
 def abhijit(day, lat=28.6139, lon=77.2090):
     n = day.timetuple().tm_yday
     g = 2 * math.pi / 365 * (n - 1)
@@ -177,7 +203,7 @@ def abhijit(day, lat=28.6139, lon=77.2090):
     half = (8 * ha) / 30                          # day length / 15 muhurtas / 2
     fmt = lambda m: (datetime.datetime(2000, 1, 1) + datetime.timedelta(minutes=round(m))).strftime("%I:%M %p").lstrip("0")
     return fmt(noon - half), fmt(noon + half)
-SS_A, SS_B = abhijit(DAY)
+SS_A, SS_B, SS_NAME = shubh_samay(DAY)
 date_txt = f"{DAY.strftime('%A')}, {DAY.day} {DAY.strftime('%B %Y')}"
 ss_txt = f"Shubh Samay (Lucky Time): {SS_A} - {SS_B}"
 def badge(text, fnt, bg, fg, border):
