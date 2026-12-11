@@ -192,6 +192,18 @@ def shubh_samay(day):
         if slots:
             k = next((s for s in slots if rise + s * seg >= 8 * 60), slots[0])   # prefer a slot after 8 AM
             return fmt(rise + k * seg), fmt(rise + (k + 1) * seg), want
+def second_lucky(day, first_start):
+    # next best Amrit/Shubh/Labh slot (not Rahu Kaal, not the first one), preferring one after 8 AM
+    rise, sset = sun_times(day)
+    seg = (sset - rise) / 8
+    wd = day.weekday()
+    names = [CHOG[(CHOG_START[wd] + k) % 7] for k in range(8)]
+    fmt = lambda m: (datetime.datetime(2000, 1, 1) + datetime.timedelta(minutes=round(m))).strftime("%I:%M %p").lstrip("0")
+    for want in ("Amrit", "Shubh", "Labh"):
+        slots = [k for k, nm in enumerate(names) if nm == want and k != RAHU_SLOT[wd] and fmt(rise + k * seg) != first_start]
+        slots = [k for k in slots if rise + k * seg >= 8 * 60] or slots
+        if slots:
+            return fmt(rise + slots[0] * seg), fmt(rise + (slots[0] + 1) * seg), want
 def abhijit(day, lat=28.6139, lon=77.2090):
     n = day.timetuple().tm_yday
     g = 2 * math.pi / 365 * (n - 1)
@@ -206,6 +218,8 @@ def abhijit(day, lat=28.6139, lon=77.2090):
 SS_A, SS_B, SS_NAME = shubh_samay(DAY)
 date_txt = f"{DAY.strftime('%A')}, {DAY.day} {DAY.strftime('%B %Y')}"
 ss_txt = f"Shubh Samay (Lucky Time): {SS_A} - {SS_B}"
+SS2 = second_lucky(DAY, SS_A) if os.environ.get("SECOND_LUCKY") else None
+ss2_txt = f"2nd Lucky Time: {SS2[0]} - {SS2[1]}" if SS2 else None
 def badge(text, fnt, bg, fg, border):
     tw = int(dtmp.textlength(text, font=fnt)) + 80
     im = Image.new("RGBA", (tw + 20, fnt.size + 70), (0, 0, 0, 0)); dd = ImageDraw.Draw(im)
@@ -217,6 +231,7 @@ ssz = 40
 while ssz > 28 and dtmp.textlength(ss_txt, font=font(POP, ssz)) > 940:
     ssz -= 2
 SS_B_IM = badge(ss_txt, font(POP, ssz), (30, 0, 40, 200), (255, 225, 140, 255), (255, 215, 120, 255))
+SS2_IM = badge(ss2_txt, font(POP, ssz), (30, 0, 40, 200), (255, 225, 140, 255), (255, 215, 120, 255)) if SS2 else None
 DM_IM = badge("DM your wish separately", font(POP, 34), (255, 60, 120, 235), (255, 255, 255, 255), (255, 255, 255, 255))
 DM_W = DM_IM.width
 
@@ -274,6 +289,8 @@ def frame(i):
     # date + Shubh Samay at top
     paste_scaled(im, DATE_B, W / 2, 95, ease_back((tm - 0.5) / 0.4))
     paste_scaled(im, SS_B_IM, W / 2, 190, ease_back((tm - 0.8) / 0.4))
+    if SS2_IM is not None:
+        paste_scaled(im, SS2_IM, W / 2, 285, ease_back((tm - 1.0) / 0.4))
     # glass panel behind message
     pa = clamp((tm - 1.0) / 0.4)
     if pa > 0:
